@@ -553,6 +553,9 @@ HEARTBEAT_S = 2.0
 
 def make_print(job, progress):
     """Build the STL and an optional, separate colour preview."""
+    if job["is_mesh"]:
+        body, report = _make_stl(job, progress)
+        return body, report, None
     colours = []
     body, report = _make_stl(job, progress, colours)
     if colours:
@@ -606,7 +609,7 @@ def _make_stl(job, progress, colours=None):
                 if glb is not None:
                     colours.append(glb)
             except Exception as exc:
-                logging.getLogger(__name__).warning("could not export colour preview: %s", type(exc).__name__)
+                logger.warning("could not export colour preview: %s", type(exc).__name__)
         simplified = _simplify(src, PHOTO_MAX_FACES)
         kwargs = {}
         if frame is not None:
