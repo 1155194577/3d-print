@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import struct
 import time
 import uuid
 
@@ -73,7 +74,7 @@ def test_failure_is_an_error_line(client, monkeypatch):
 def test_photo_has_a_separate_multicolour_glb(client, monkeypatch, streaming):
     def coloured_photo(image_path, out_path, **_):
         mesh = trimesh.creation.box(extents=[0.1, 0.2, 0.3])
-        mesh.visual.vertex_colors = [[128, 0, 0, 255], [0, 0, 255, 255]] * 4
+        mesh.visual.vertex_colors = [[128, 3, 0, 255], [0, 0, 255, 255]] * 4
         mesh.export(out_path)
 
     def strip_colours(path, _):
@@ -100,7 +101,17 @@ def test_photo_has_a_separate_multicolour_glb(client, monkeypatch, streaming):
     assert response.status_code == 200
     assert response.headers["content-type"] == "model/gltf-binary"
     glb = trimesh.load(io.BytesIO(response.content), file_type="glb", force="mesh")
-    assert {tuple(c) for c in glb.visual.vertex_colors} == {(55, 0, 0, 255), (0, 0, 255, 255)}
+    json_size = struct.unpack_from("<I", response.content, 12)[0]
+    tree = json.loads(response.content[20:20 + json_size])
+    accessor = tree["accessors"][tree["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"]]
+    assert (accessor["componentType"], accessor["type"]) == (5126, "VEC4")
+    assert not accessor.get("normalized", False)
+    view = tree["bufferViews"][accessor["bufferView"]]
+    offset = 28 + json_size + view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+    colours = sorted(set(struct.iter_unpack("<4f", response.content[offset:offset + 16 * accessor["count"]])))
+    assert len(colours) == 2
+    assert colours[0] == pytest.approx((0, 0, 1, 1))
+    assert colours[1] == pytest.approx((0.2158605, 3 / (255 * 12.92), 0, 1))
     assert glb.extents.tolist() == pytest.approx([0.1, 0.3, 0.2])
 
 

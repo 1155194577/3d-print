@@ -573,14 +573,22 @@ def _colour_glb(path):
     mesh = trimesh.load(path, force="mesh")
     if mesh.visual.kind != "vertex":
         return None
-    rgba = mesh.visual.vertex_colors.copy()
-    srgb = rgba[:, :3] / 255.0
-    linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
-    rgba[:, :3] = np.rint(linear * 255).astype(np.uint8)
-    mesh.visual.vertex_colors = rgba
+    rgba = mesh.visual.vertex_colors.astype(np.float32) / 255.0
+    srgb = rgba[:, :3].copy()
+    rgba[:, :3] = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    # Trimesh serializes its built-in vertex colours as bytes; export a float attribute instead.
+    mesh.visual = trimesh.visual.ColorVisuals(mesh=mesh)
+    mesh.vertex_attributes["_LINEAR_RGBA"] = rgba
+
+    def set_vertex_colour(tree):
+        for entry in tree["meshes"]:
+            for primitive in entry["primitives"]:
+                attributes = primitive["attributes"]
+                attributes["COLOR_0"] = attributes.pop("_LINEAR_RGBA")
+
     # glTF is Y-up, TripoSR's output is Z-up.
     mesh.apply_transform(trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0]))
-    return mesh.export(file_type="glb")
+    return trimesh.exchange.gltf.export_glb(mesh, tree_postprocessor=set_vertex_colour)
 
 
 def _make_stl(job, progress, colours=None):
