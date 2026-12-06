@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Export TripoSR to two Core ML models with quantized weights, for on-device (offline) inference.
+"""Export TripoSR Core ML models for on-device (offline) inference.
 
     python edge/export_coreml.py --model-dir <dir with config.yaml + model.ckpt> --out build/coreml
     python edge/export_coreml.py --quantization int4-block32 ...   # smaller, needs iOS 18
 
-Writes TripoSREncoder.mlpackage (image -> triplanes, quantized) and TripoSRDecoder.mlpackage
-(triplanes + 65,536 points -> density logits, float16). See edge/README.md.
+Writes the encoder, density decoder and RGB decoder packages. Use --rgb-only to export
+only the small RGB decoder, independent of encoder quantization. See edge/README.md.
 """
 
 import argparse
@@ -19,6 +19,26 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import triposr_edge as te  # noqa: E402
 
 DECODER_POINTS = 65536
+RGB_POINTS = 8192
+
+
+def export_rgb(tsr, out):
+    import coremltools as ct
+
+    planes = torch.randn(3, 40, 64, 64)
+    points = (torch.rand(RGB_POINTS, 3) * 2 - 1) * te.RADIUS
+    traced = torch.jit.trace(te.RGBDecoder(tsr).eval(), (planes, points))
+    model = ct.convert(
+        traced,
+        inputs=[ct.TensorType(name="triplanes", shape=planes.shape, dtype=np.float32),
+                ct.TensorType(name="points", shape=points.shape, dtype=np.float32)],
+        outputs=[ct.TensorType(name="rgb", dtype=np.float32)],
+        minimum_deployment_target=ct.target.iOS17,
+        compute_precision=ct.precision.FLOAT16,
+        convert_to="mlprogram",
+    )
+    model.short_description = "TripoSR triplanes and 8192 model-space vertices to sigmoid RGB."
+    model.save(os.path.join(out, "TripoSRRGBDecoder.mlpackage"))
 
 
 def quantize(mlmodel, scheme):
@@ -50,11 +70,15 @@ def main():
     ap.add_argument("--model-dir", default="stabilityai/TripoSR")
     ap.add_argument("--out", default="build/coreml")
     ap.add_argument("--quantization", choices=["int8", "int4-block32", "none"], default="int8")
+    ap.add_argument("--rgb-only", action="store_true")
     args = ap.parse_args()
 
     torch.set_grad_enabled(False)
     tsr = te.load_tsr(args.model_dir)
     os.makedirs(args.out, exist_ok=True)
+    export_rgb(tsr, args.out)
+    if args.rgb_only:
+        return
     target = ct.target.iOS18 if args.quantization == "int4-block32" else ct.target.iOS17
     meta = {
         "com.github.1155194577.triposr.radius": str(te.RADIUS),
@@ -99,7 +123,7 @@ def main():
     dec.user_defined_metadata.update(meta)
     dec.save(os.path.join(args.out, "TripoSRDecoder.mlpackage"))
 
-    for name in ("TripoSREncoder", "TripoSRDecoder"):
+    for name in ("TripoSREncoder", "TripoSRDecoder", "TripoSRRGBDecoder"):
         path = os.path.join(args.out, f"{name}.mlpackage")
         size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(path) for f in fs)
         print(f"{path}: {size / 2**20:.0f} MB")

@@ -3,7 +3,7 @@
 A job's state lives in a key-value store that every container can read (a modal.Dict on Modal,
 memory locally), so the app can drop the POST, come back later and pick the job up from any
 container. Keys: `<id>` holds the state dict, `<id>:stl:<n>` the finished STL in chunks and
-`<id>:gcode:<n>` its K1C G-code, when it was sliced.
+`<id>:gcode:<n>` its K1C G-code when sliced, and `<id>:glb:<n>` its colour preview when available.
 """
 
 import logging
@@ -39,7 +39,7 @@ class MemoryStore:
                    if isinstance(v, dict) and now - v["created"] > TTL_S}
             for k, v in old.items():
                 self._d.pop(k, None)
-                for kind in ("stl", "gcode"):
+                for kind in ("stl", "gcode", "glb"):
                     for i in range(v.get(f"{kind}_chunks", 0)):
                         self._d.pop(f"{k}:{kind}:{i}", None)
 
@@ -119,6 +119,7 @@ def run_existing(job_id, run):
             body, report, *rest = run(lambda stage: save(stage=stage, since=time.time(),
                                                          history=state["history"] + [stage]))
             gcode = rest[0] if rest else None
+            glb = rest[1] if len(rest) > 1 else None
             result = {}
             if os.environ.get("PRINT_S3_BUCKET"):
                 from server import print_uploads
@@ -138,6 +139,8 @@ def run_existing(job_id, run):
             result["stl_chunks"] = _put_chunks(f"{job_id}:stl", body)
             if gcode is not None and "gcode_file_id" not in result:  # served from storage when uploaded
                 result["gcode_chunks"] = _put_chunks(f"{job_id}:gcode", gcode)
+            if glb is not None:
+                result["glb_chunks"] = _put_chunks(f"{job_id}:glb", glb)
             save(type="done", report=report, **result)
         except HTTPException as exc:
             save(type="error", status=exc.status_code, detail=exc.detail)
@@ -183,3 +186,7 @@ def get_stl(job_id):
 
 def get_gcode(job_id):
     return _get_chunks(job_id, "gcode")
+
+
+def get_glb(job_id):
+    return _get_chunks(job_id, "glb")

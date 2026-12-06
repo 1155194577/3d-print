@@ -68,7 +68,7 @@ def run_print(job_id, spec):
 
     sys.path.insert(0, APP_DIR)
     from server import print_jobs, print_spec
-    from server.print_api import _make_stl
+    from server.print_api import make_print
 
     print_jobs.store = print_jobs.ModalDictStore(
         modal.Dict.from_name("3d-print-jobs", create_if_missing=True))
@@ -76,7 +76,8 @@ def run_print(job_id, spec):
     def run(progress):
         with tempfile.TemporaryDirectory(prefix="print_") as directory:
             job = print_spec.unpack(spec, directory)
-            return _make_stl(job, progress)
+            body, report, glb = make_print(job, progress)
+            return body, report, None, glb
 
     print_jobs.run_existing(job_id, run)
 

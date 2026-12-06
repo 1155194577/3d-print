@@ -414,15 +414,15 @@ def _job_response(job_id, accept):
     if state["type"] == "error":
         raise HTTPException(state["status"], state["detail"])
     return _stl_response(print_jobs.get_stl(job_id), state["report"], state["filename"],
-                         print_uploads.result_fields(state))
+                         print_uploads.result_fields(state), job_id=job_id)
 
 
 def execute_job(job, progress):
-    body, report = _make_stl(job, progress)
+    body, report, glb = make_print(job, progress)
     progress("slice")
     gcode, report["gcode"] = print_gcode.slice_stl(body, report["extents_mm"],
                                                    f"{job.get('name', 'model')}.gcode")
-    return body, report, gcode
+    return body, report, gcode, glb
 
 
 def submit_job(job_id, job, filename):
@@ -436,12 +436,15 @@ def submit_job(job_id, job, filename):
     return print_jobs.start(job_id, run, filename)
 
 
-def _stl_response(body, summary, filename, result=None):
+def _stl_response(body, summary, filename, result=None, *, job_id=None):
     headers = {
         "Content-Disposition": f'attachment; filename="{filename}"',
         "X-Print-Report": json.dumps(summary, ensure_ascii=True),
         "Access-Control-Expose-Headers": "X-Print-Report, Content-Disposition",
     }
+    if job_id is not None:
+        headers["X-Print-Job-ID"] = job_id
+        headers["Access-Control-Expose-Headers"] += ", X-Print-Job-ID"
     if result and "stl_url" in result:
         headers.update({"X-STL-URL": result["stl_url"], "X-STL-File-ID": result["stl_file_id"],
                         "X-STL-Expires-In": str(result["stl_expires_in"])})
@@ -499,6 +502,18 @@ async def print_result(job_id: str):
                          await run_in_threadpool(print_uploads.result_fields, state))
 
 
+@router.get("/print/{job_id}/glb", response_class=Response,
+            responses={200: {"content": {"model/gltf-binary": {}}}})
+async def print_colour_result(job_id: str):
+    job_id, state = await run_in_threadpool(_job_state, job_id)
+    if state["type"] != "done" or not state.get("glb_chunks"):
+        raise HTTPException(404, "no colour preview for this print")
+    body = await run_in_threadpool(print_jobs.get_glb, job_id)
+    return Response(body, media_type="model/gltf-binary", headers={
+        "Content-Disposition": print_uploads.attachment(
+            os.path.splitext(state["filename"])[0] + ".glb")})
+
+
 @router.get("/print/{job_id}/gcode", response_class=Response,
             responses={200: {"content": {"text/x-gcode": {}}}})
 async def print_gcode_result(job_id: str):
@@ -539,7 +554,44 @@ STAGES = {
 HEARTBEAT_S = 2.0
 
 
-def _make_stl(job, progress):
+def make_print(job, progress):
+    """Build the STL and an optional, separate colour preview."""
+    if job["is_mesh"]:
+        body, report = _make_stl(job, progress)
+        return body, report, None
+    colours = []
+    body, report = _make_stl(job, progress, colours)
+    if colours:
+        report["colour_preview"] = True
+    return body, report, colours[0] if colours else None
+
+
+def _colour_glb(path):
+    import numpy as np
+    import trimesh
+
+    mesh = trimesh.load(path, force="mesh")
+    if mesh.visual.kind != "vertex":
+        return None
+    rgba = mesh.visual.vertex_colors.astype(np.float32) / 255.0
+    srgb = rgba[:, :3].copy()
+    rgba[:, :3] = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    # Trimesh serializes its built-in vertex colours as bytes; export a float attribute instead.
+    mesh.visual = trimesh.visual.ColorVisuals(mesh=mesh)
+    mesh.vertex_attributes["_LINEAR_RGBA"] = rgba
+
+    def set_vertex_colour(tree):
+        for entry in tree["meshes"]:
+            for primitive in entry["primitives"]:
+                attributes = primitive["attributes"]
+                attributes["COLOR_0"] = attributes.pop("_LINEAR_RGBA")
+
+    # glTF is Y-up, TripoSR's output is Z-up.
+    mesh.apply_transform(trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0]))
+    return trimesh.exchange.gltf.export_glb(mesh, tree_postprocessor=set_vertex_colour)
+
+
+def _make_stl(job, progress, colours=None):
     """The slow part of /print. Returns (stl bytes, report); raises HTTPException."""
     src, frame, height = job["src"], job["frame"], job["height"]
     gravity = job["gravity"]
@@ -567,6 +619,13 @@ def _make_stl(job, progress):
                 mask = reconstruct_photo.foreground_mask(img)
         except Exception as exc:
             raise HTTPException(422, f"could not reconstruct the photo: {exc}")
+        if colours is not None:
+            try:
+                glb = _colour_glb(src)
+                if glb is not None:
+                    colours.append(glb)
+            except Exception as exc:
+                logger.warning("could not export colour preview: %s", type(exc).__name__)
         simplified = _simplify(src, PHOTO_MAX_FACES)
         kwargs = {}
         if frame is not None:

@@ -1,10 +1,11 @@
-"""TripoSR split into two on-device models, weight quantization, and a reference pipeline.
+"""TripoSR on-device models, weight quantization, and a reference pipeline.
 
-The phone runs TripoSR as two Core ML models plus marching cubes:
+The phone runs TripoSR as Core ML models plus marching cubes:
 
   encoder  image (1x3x512x512, RGB in [0, 1], background composited onto 0.5 grey)
            -> triplanes (3x40x64x64)
   decoder  triplanes + points (Nx3, in [-0.87, 0.87]) -> density_logit (Nx1)
+  rgb      triplanes + surface vertices (Nx3) -> RGB in [0, 1] (Nx3)
 
 density = exp(density_logit); the surface is density == 25 (TripoSR's default threshold).
 The decoder returns the logit rather than the density because exp() overflows float16
@@ -103,7 +104,7 @@ class Decoder(nn.Module):
         assert tsr.renderer.cfg.density_activation == "exp"
         assert tsr.renderer.cfg.feature_reduction == "concat"
 
-    def forward(self, triplanes, points):
+    def field(self, triplanes, points):
         x = points / RADIUS
         px, py, pz = x[:, 0:1], x[:, 1:2], x[:, 2:3]
         grid = torch.stack(
@@ -112,7 +113,21 @@ class Decoder(nn.Module):
         feats = F.grid_sample(triplanes, grid.unsqueeze(1), mode="bilinear",
                               padding_mode="zeros", align_corners=False)  # 3 x C x 1 x N
         feats = feats.squeeze(2).permute(2, 0, 1).reshape(points.shape[0], -1)  # N x 3C
-        return self.mlp(feats)[:, 0:1] + self.density_bias
+        return self.mlp(feats)
+
+    def forward(self, triplanes, points):
+        return self.field(triplanes, points)[:, 0:1] + self.density_bias
+
+
+class RGBDecoder(Decoder):
+    """Triplanes + surface vertices -> upstream sigmoid RGB."""
+
+    def __init__(self, tsr):
+        super().__init__(tsr)
+        assert tsr.renderer.cfg.color_activation == "sigmoid"
+
+    def forward(self, triplanes, points):
+        return torch.sigmoid(self.field(triplanes, points)[:, 1:4])
 
 
 def grid_points(resolution):

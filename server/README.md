@@ -177,6 +177,8 @@ are not accepted in face mode. `X-Print-Report` includes `"mode": "face"`.
 ### Response
 
 - `200`, `Content-Type: model/stl`, binary STL, `Content-Disposition: attachment; filename="<upload name>.stl"`.
+- `X-Print-Job-ID` header: job UUID, including when the server generates it.
+  Use it with `GET /print/{job_id}/glb` when the report includes `colour_preview: true`.
 - `X-Print-Report` header, JSON:
   `{"extents_mm": [x, y, z], "watertight": true, "faces": 23898, "volume_cm3": 249.0, "scale": "height → 122.5 mm"}`.
   With depth it adds `"fusion": {"lidar_points": 2380, "icp_rmse_mm": 0.8, "scale": 0.37, "seen_vertices": 0.32, "floor": "camera gravity + plane"}`
@@ -292,6 +294,10 @@ Resuming, from any container, for 24 h after the job starts (unknown or expired 
 | `GET /print/{job_id}` + `Accept: application/x-ndjson` | the latest line, then the stream as above to `done` (without `stl_base64`) or `error` |
 | `GET /print/{job_id}` | the latest line as one JSON object |
 | `GET /print/{job_id}/result` | held open until the job ends: `model/stl` + `X-Print-Report`, or the job's error as `{"detail"}` with its status |
+| `GET /print/{job_id}/glb` | `model/gltf-binary` colour preview when the finished report has `colour_preview: true`; otherwise 404 |
+
+The photo GLB preserves TripoSR's vertex colours before simplification, depth fusion,
+and print repair. It is a preview, not the sized or repaired STL used for printing.
 
 On Modal, job state lives in the `3d-print-jobs` modal.Dict, so any container can answer. A job whose
 container dies (a redeploy) turns into an error within 90 s. Nothing arrives while Modal cold-starts
