@@ -414,7 +414,7 @@ def _job_response(job_id, accept):
     if state["type"] == "error":
         raise HTTPException(state["status"], state["detail"])
     return _stl_response(print_jobs.get_stl(job_id), state["report"], state["filename"],
-                         print_uploads.result_fields(state))
+                         print_uploads.result_fields(state), job_id=job_id)
 
 
 def execute_job(job, progress):
@@ -436,12 +436,15 @@ def submit_job(job_id, job, filename):
     return print_jobs.start(job_id, run, filename)
 
 
-def _stl_response(body, summary, filename, result=None):
+def _stl_response(body, summary, filename, result=None, *, job_id=None):
     headers = {
         "Content-Disposition": f'attachment; filename="{filename}"',
         "X-Print-Report": json.dumps(summary, ensure_ascii=True),
         "Access-Control-Expose-Headers": "X-Print-Report, Content-Disposition",
     }
+    if job_id is not None:
+        headers["X-Print-Job-ID"] = job_id
+        headers["Access-Control-Expose-Headers"] += ", X-Print-Job-ID"
     if result and "stl_url" in result:
         headers.update({"X-STL-URL": result["stl_url"], "X-STL-File-ID": result["stl_file_id"],
                         "X-STL-Expires-In": str(result["stl_expires_in"])})

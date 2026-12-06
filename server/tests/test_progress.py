@@ -69,7 +69,8 @@ def test_failure_is_an_error_line(client, monkeypatch):
     assert sum(o["type"] in ("done", "error") for o in out) == 1
 
 
-def test_photo_has_a_separate_multicolour_glb(client, monkeypatch):
+@pytest.mark.parametrize("streaming", [True, False])
+def test_photo_has_a_separate_multicolour_glb(client, monkeypatch, streaming):
     def coloured_photo(image_path, out_path, **_):
         mesh = trimesh.creation.box(extents=[0.1, 0.2, 0.3])
         mesh.visual.vertex_colors = [[128, 0, 0, 255], [0, 0, 255, 255]] * 4
@@ -81,12 +82,21 @@ def test_photo_has_a_separate_multicolour_glb(client, monkeypatch):
 
     monkeypatch.setattr(api, "reconstruct_photo", coloured_photo)
     monkeypatch.setattr(api, "_simplify", strip_colours)
-    accepted, *_, done = lines(client.post("/print", files={"photo": ("colour.jpg", b"jpeg")},
-                                          data={"height_mm": "100"}, headers=NDJSON))
-    assert done["type"] == "done" and done["report"]["colour_preview"] is True
-    stl = trimesh.load(io.BytesIO(base64.b64decode(done["stl_base64"])), file_type="stl")
+    result = client.post("/print", files={"photo": ("colour.jpg", b"jpeg")},
+                         data={"height_mm": "100"}, headers=NDJSON if streaming else {})
+    assert result.status_code == 200
+    if streaming:
+        accepted, *_, done = lines(result)
+        assert done["type"] == "done"
+        job_id, report, body = accepted["job_id"], done["report"], base64.b64decode(done["stl_base64"])
+    else:
+        job_id = result.headers["x-print-job-id"]
+        assert "X-Print-Job-ID" in result.headers["access-control-expose-headers"]
+        report, body = json.loads(result.headers["x-print-report"]), result.content
+    assert report["colour_preview"] is True
+    stl = trimesh.load(io.BytesIO(body), file_type="stl")
     assert stl.visual.kind is None
-    response = client.get(f'/print/{accepted["job_id"]}/glb')
+    response = client.get(f"/print/{job_id}/glb")
     assert response.status_code == 200
     assert response.headers["content-type"] == "model/gltf-binary"
     glb = trimesh.load(io.BytesIO(response.content), file_type="glb", force="mesh")

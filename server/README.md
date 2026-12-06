@@ -177,6 +177,8 @@ are not accepted in face mode. `X-Print-Report` includes `"mode": "face"`.
 ### Response
 
 - `200`, `Content-Type: model/stl`, binary STL, `Content-Disposition: attachment; filename="<upload name>.stl"`.
+- `X-Print-Job-ID` header: job UUID, including when the server generates it.
+  Use it with `GET /print/{job_id}/glb` when the report includes `colour_preview: true`.
 - `X-Print-Report` header, JSON:
   `{"extents_mm": [x, y, z], "watertight": true, "faces": 23898, "volume_cm3": 249.0, "scale": "height → 122.5 mm"}`.
   With depth it adds `"fusion": {"lidar_points": 2380, "icp_rmse_mm": 0.8, "scale": 0.37, "seen_vertices": 0.32, "floor": "camera gravity + plane"}`
