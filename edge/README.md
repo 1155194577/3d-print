@@ -1,6 +1,6 @@
 # TripoSR on the iPhone (Core ML, quantized)
 
-TripoSR split into two Core ML models so the native iOS app
+TripoSR split into Core ML models so the native iOS app
 ([lidar-scanner-ios](https://github.com/1155194577/lidar-scanner-ios), **Settings → Offline Photo Print**)
 can turn a photo into a mesh with no internet:
 
@@ -8,6 +8,7 @@ can turn a photo into a mesh with no internet:
 |---|---|---|
 | `TripoSREncoder` | `image`: 512×512 RGB, object centred at 85 % on 50 % grey | `triplanes` 3×40×64×64 |
 | `TripoSRDecoder` | `triplanes`, `points` 65536×3 in [-0.87, 0.87] | `density_logit` 65536×1 |
+| `TripoSRRGBDecoder` (optional) | `triplanes`, `points` 8192×3 in [-0.87, 0.87] | `rgb` 8192×3 |
 
 density = exp(logit); the surface is density = 25 (TripoSR's default), found with marching cubes on a
 grid of decoder queries (x-major, as `grid_points` builds it). The decoder returns the logit because
@@ -27,6 +28,11 @@ holds both models in both quantizations, each `.mlpackage` as three files
 
 The float32 checkpoint is 1.6 GB. Encoder linear and conv weights are compressed; the decoder MLP
 (45 K weights) stays float16. Activations run in float16.
+
+The iOS 17+ RGB decoder works with all existing encoders. Build it independently with
+`python edge/export_coreml.py --model-dir ~/models --rgb-only --out build/coreml/rgb`.
+Add its three package parts to the same release as `TripoSRRGBDecoder-fp16-Manifest.json`,
+`TripoSRRGBDecoder-fp16-model.mlmodel`, and `TripoSRRGBDecoder-fp16-weight.bin`.
 
 ## Quality
 

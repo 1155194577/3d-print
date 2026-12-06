@@ -292,6 +292,10 @@ Resuming, from any container, for 24 h after the job starts (unknown or expired 
 | `GET /print/{job_id}` + `Accept: application/x-ndjson` | the latest line, then the stream as above to `done` (without `stl_base64`) or `error` |
 | `GET /print/{job_id}` | the latest line as one JSON object |
 | `GET /print/{job_id}/result` | held open until the job ends: `model/stl` + `X-Print-Report`, or the job's error as `{"detail"}` with its status |
+| `GET /print/{job_id}/glb` | `model/gltf-binary` colour preview when the finished report has `colour_preview: true`; otherwise 404 |
+
+The photo GLB preserves TripoSR's vertex colours before simplification, depth fusion,
+and print repair. It is a preview, not the sized or repaired STL used for printing.
 
 On Modal, job state lives in the `3d-print-jobs` modal.Dict, so any container can answer. A job whose
 container dies (a redeploy) turns into an error within 90 s. Nothing arrives while Modal cold-starts

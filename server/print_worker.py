@@ -14,17 +14,17 @@ _lock = threading.Lock()
 
 
 def _run_job(job, progress_path):
-    from server.print_api import _make_stl
+    from server.print_api import make_print
 
     with open(progress_path, "w", buffering=1) as events:
         def progress(stage):
             events.write(stage + "\n")
 
         try:
-            body, report = _make_stl(job, progress)
-            return body, report, None, None
+            body, report, glb = make_print(job, progress)
+            return body, report, glb, None, None
         except HTTPException as exc:
-            return None, None, exc.status_code, exc.detail
+            return None, None, None, exc.status_code, exc.detail
 
 
 def execute_job(job, progress):
@@ -47,10 +47,10 @@ def execute_job(job, progress):
                 if done:
                     break
                 time.sleep(0.05)
-        body, report, status, detail = future.result()
+        body, report, glb, status, detail = future.result()
         if status is not None:
             raise HTTPException(status, detail)
-        return body, report
+        return body, report, None, glb
     except BrokenProcessPool as exc:
         with _lock:
             if _pool is pool:

@@ -44,6 +44,16 @@ def test_decoder_matches_renderer(tsr, image):
     assert torch.allclose(got, expected, rtol=1e-4, atol=1e-5)
 
 
+def test_rgb_decoder_matches_renderer(tsr):
+    generator = torch.Generator().manual_seed(12)
+    planes = torch.rand((3, 40, 64, 64), generator=generator)
+    points = (torch.rand((8192, 3), generator=generator) * 2 - 1) * te.RADIUS
+    expected = tsr.renderer.query_triplane(tsr.decoder, points, planes)["color"]
+    got = te.RGBDecoder(tsr)(planes, points)
+    assert got.shape == (8192, 3)
+    assert torch.allclose(got, expected, rtol=1e-4, atol=1e-5)
+
+
 @pytest.mark.parametrize("scheme,max_err", [("fp16", 1e-3), ("int8", 0.03), ("int4-block32", 0.15)])
 def test_quantized_triplanes_stay_close(tsr, image, scheme, max_err):
     reference = te.Encoder(tsr)(image)
