@@ -570,6 +570,11 @@ def _colour_glb(path):
     mesh = trimesh.load(path, force="mesh")
     if mesh.visual.kind != "vertex":
         return None
+    rgba = mesh.visual.vertex_colors.copy()
+    srgb = rgba[:, :3] / 255.0
+    linear = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    rgba[:, :3] = np.rint(linear * 255).astype(np.uint8)
+    mesh.visual.vertex_colors = rgba
     # glTF is Y-up, TripoSR's output is Z-up.
     mesh.apply_transform(trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0]))
     return mesh.export(file_type="glb")

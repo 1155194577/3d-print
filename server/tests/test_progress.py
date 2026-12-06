@@ -72,7 +72,7 @@ def test_failure_is_an_error_line(client, monkeypatch):
 def test_photo_has_a_separate_multicolour_glb(client, monkeypatch):
     def coloured_photo(image_path, out_path, **_):
         mesh = trimesh.creation.box(extents=[0.1, 0.2, 0.3])
-        mesh.visual.vertex_colors = [[255, 0, 0, 255], [0, 0, 255, 255]] * 4
+        mesh.visual.vertex_colors = [[128, 0, 0, 255], [0, 0, 255, 255]] * 4
         mesh.export(out_path)
 
     def strip_colours(path, _):
@@ -90,7 +90,7 @@ def test_photo_has_a_separate_multicolour_glb(client, monkeypatch):
     assert response.status_code == 200
     assert response.headers["content-type"] == "model/gltf-binary"
     glb = trimesh.load(io.BytesIO(response.content), file_type="glb", force="mesh")
-    assert {tuple(c) for c in glb.visual.vertex_colors} == {(255, 0, 0, 255), (0, 0, 255, 255)}
+    assert {tuple(c) for c in glb.visual.vertex_colors} == {(55, 0, 0, 255), (0, 0, 255, 255)}
     assert glb.extents.tolist() == pytest.approx([0.1, 0.3, 0.2])
 
 
